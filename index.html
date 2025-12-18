@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Unique Random Number Picker</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #0b0d12; color: #e7e9ee; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 28px 16px 48px; }
+    .card { background: #121624; border: 1px solid #222a3f; border-radius: 14px; padding: 18px; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    p { margin: 8px 0 0; color: #b9c0d6; line-height: 1.35; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    label { font-size: 12px; color: #b9c0d6; display: block; margin-bottom: 6px; }
+    input {
+      background: #0e1220; border: 1px solid #2a3350; color: #e7e9ee;
+      border-radius: 10px; padding: 10px 12px; font-size: 14px; width: 160px;
+      outline: none;
+    }
+    input:focus { border-color: #4b6bff; }
+    button {
+      background: #4b6bff; color: white; border: 0; border-radius: 10px;
+      padding: 10px 14px; font-weight: 650; cursor: pointer;
+    }
+    button.secondary { background: #26304d; }
+    button.danger { background: #ff4b6b; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .big {
+      margin-top: 16px; padding: 18px; border-radius: 14px;
+      background: linear-gradient(180deg, #0e1220, #0b0d12);
+      border: 1px solid #222a3f;
+    }
+    .num {
+      font-size: 48px; font-weight: 800; letter-spacing: 0.5px;
+      margin: 0; line-height: 1.0;
+    }
+    .meta { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; color: #b9c0d6; }
+    .pill {
+      background: #0e1220; border: 1px solid #2a3350; border-radius: 999px;
+      padding: 6px 10px; font-size: 12px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
+    @media (min-width: 720px) { .grid { grid-template-columns: 1fr 1fr; } }
+    textarea {
+      width: 100%; min-height: 180px; resize: vertical;
+      background: #0e1220; border: 1px solid #2a3350; color: #e7e9ee;
+      border-radius: 12px; padding: 10px 12px; font-size: 13px;
+      outline: none;
+    }
+    .err { color: #ff8aa0; margin-top: 10px; font-size: 13px; }
+    .hint { font-size: 12px; color: #96a0bf; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Unique Random Number Picker</h1>
+      <p>
+        Draw random integers from an inclusive range <b>[min, max]</b>. Once a number is drawn,
+        it can’t be drawn again until you reset.
+      </p>
+
+      <div class="row">
+        <div>
+          <label for="min">Min</label>
+          <input id="min" type="number" value="1" />
+        </div>
+        <div>
+          <label for="max">Max</label>
+          <input id="max" type="number" value="100" />
+        </div>
+        <div style="display:flex; align-items:end; gap:10px; flex-wrap:wrap;">
+          <button id="initBtn" class="secondary" title="(Re)build the pool from min..max">Initialize</button>
+          <button id="drawBtn" title="Draw a new number">Draw</button>
+          <button id="resetBtn" class="danger" title="Clear history and rebuild the pool">Reset</button>
+        </div>
+      </div>
+
+      <div id="error" class="err" style="display:none;"></div>
+
+      <div class="big">
+        <div class="meta">
+          <div class="pill">Remaining: <span id="remaining">0</span></div>
+          <div class="pill">Total: <span id="total">0</span></div>
+          <div class="pill">Draws: <span id="draws">0</span></div>
+        </div>
+        <p class="hint">Latest draw:</p>
+        <p class="num" id="latest">—</p>
+      </div>
+
+      <div class="grid">
+        <div class="card" style="padding:14px;">
+          <h1 style="font-size:16px; margin:0 0 10px;">History (in draw order)</h1>
+          <textarea id="history" readonly></textarea>
+          <div class="row" style="margin-top:10px;">
+            <button id="copyBtn" class="secondary">Copy history</button>
+            <button id="downloadBtn" class="secondary">Download .txt</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h1 style="font-size:16px; margin:0 0 10px;">Pool (optional view)</h1>
+          <textarea id="poolView" readonly></textarea>
+          <p class="hint">This shows what’s still available to draw.</p>
+        </div>
+      </div>
+
+      <p class="hint">
+        Tip: Hit <b>Initialize</b> after changing Min/Max. The pool is shuffled by drawing (O(1) per draw).
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // We store remaining numbers in an array. Each draw:
+    // pick random index i, take arr[i], then swap-with-last + pop (so O(1)).
+    let pool = [];
+    let history = [];
+
+    const elMin = document.getElementById("min");
+    const elMax = document.getElementById("max");
+    const elInit = document.getElementById("initBtn");
+    const elDraw = document.getElementById("drawBtn");
+    const elReset = document.getElementById("resetBtn");
+    const elLatest = document.getElementById("latest");
+    const elRemaining = document.getElementById("remaining");
+    const elTotal = document.getElementById("total");
+    const elDraws = document.getElementById("draws");
+    const elHistory = document.getElementById("history");
+    const elPoolView = document.getElementById("poolView");
+    const elError = document.getElementById("error");
+    const elCopy = document.getElementById("copyBtn");
+    const elDownload = document.getElementById("downloadBtn");
+
+    function showError(msg) {
+      if (!msg) {
+        elError.style.display = "none";
+        elError.textContent = "";
+        return;
+      }
+      elError.style.display = "block";
+      elError.textContent = msg;
+    }
+
+    function parseRange() {
+      const min = Number(elMin.value);
+      const max = Number(elMax.value);
+      if (!Number.isInteger(min) || !Number.isInteger(max)) {
+        return { ok: false, msg: "Min and Max must be integers." };
+      }
+      if (min > max) {
+        return { ok: false, msg: "Min must be ≤ Max." };
+      }
+      const size = max - min + 1;
+      if (size > 5_000_000) {
+        return { ok: false, msg: "Range too large for a browser pool. Try ≤ 5,000,000 numbers." };
+      }
+      return { ok: true, min, max, size };
+    }
+
+    function rebuildPool(clearHistory) {
+      const r = parseRange();
+      if (!r.ok) {
+        showError(r.msg);
+        return;
+      }
+      showError(null);
+      pool = [];
+      for (let x = r.min; x <= r.max; x++) pool.push(x);
+      if (clearHistory) history = [];
+      render();
+    }
+
+    function drawOne() {
+      showError(null);
+      if (pool.length === 0) {
+        showError("Pool is empty. Reset or Initialize a new range.");
+        return;
+      }
+      const i = Math.floor(Math.random() * pool.length);
+      const val = pool[i];
+      // swap with last and pop
+      const last = pool[pool.length - 1];
+      pool[i] = last;
+      pool.pop();
+
+      history.push(val);
+      elLatest.textContent = String(val);
+      render();
+    }
+
+    function render() {
+      const r = parseRange();
+      const total = r.ok ? r.size : 0;
+
+      elRemaining.textContent = String(pool.length);
+      elTotal.textContent = String(total);
+      elDraws.textContent = String(history.length);
+
+      elHistory.value = history.join("\n");
+
+      // Pool view: show compactly (avoid giant text area for huge ranges)
+      if (pool.length <= 5000) {
+        elPoolView.value = pool.join(", ");
+      } else {
+        elPoolView.value = `(${pool.length} numbers remaining)\n\nShowing first 200:\n` +
+          pool.slice(0, 200).join(", ") +
+          `\n\n... (truncated) ...\n\nShowing last 200:\n` +
+          pool.slice(-200).join(", ");
+      }
+
+      elDraw.disabled = pool.length === 0;
+    }
+
+    elInit.addEventListener("click", () => rebuildPool(false));
+    elReset.addEventListener("click", () => {
+      elLatest.textContent = "—";
+      rebuildPool(true);
+    });
+    elDraw.addEventListener("click", drawOne);
+
+    elCopy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(elHistory.value);
+        showError(null);
+      } catch {
+        showError("Could not copy (browser blocked clipboard). You can manually select/copy the text.");
+      }
+    });
+
+    elDownload.addEventListener("click", () => {
+      const blob = new Blob([elHistory.value], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "random-draw-history.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    // Auto-init on first load
+    rebuildPool(true);
+  </script>
+</body>
+</html>
